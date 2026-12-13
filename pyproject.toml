@@ -1,0 +1,33 @@
+[project]
+name = "ComfyUI_Eclipse_Advanced"
+description = "Video timelines, scene analysis, audio transcription and recording, lyric captions, and character reference tools for ComfyUI."
+version = "1.0.0"
+license = {file = "LICENSE"}
+dependencies = [
+    "torch",
+    "torchaudio",
+    "numpy",
+    "Pillow",
+    "opencv-python",
+    "av>=18.1.1,<19; python_version >= '3.11'",
+    "av>=17.1.0,<18; python_version < '3.11'",
+    "scipy",
+    "scikit-image",
+    "scenedetect>=0.7.2,<0.8",
+    "safetensors>=0.4,<0.9",
+    "filelock",
+    "aiohttp",
+    "kornia>=0.7.1",
+    "spandrel>=0.4",
+    "SoundCard>=0.4.6,<0.5",
+    "stable-ts==2.19.1",
+    "faster-whisper>=1.2.1,<2",
+    "fonttools>=4.0,<5",
+]
+
+[project.urls]
+Repository = "https://github.com/r-vage/ComfyUI_Eclipse_Advanced"
+
+[tool.comfy]
+PublisherId = "rvage"
+DisplayName = "ComfyUI Eclipse Advanced"

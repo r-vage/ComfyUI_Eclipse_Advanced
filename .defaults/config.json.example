@@ -1,0 +1,10 @@
+{
+  "_comments": {
+    "description": "Eclipse Advanced media and character configuration",
+    "log_level_options": "error | warning | info | debug"
+  },
+  "log_level": "info",
+  "node_design": "neutral",
+  "theme_manual_colors": false,
+  "use_sliders": false
+}
