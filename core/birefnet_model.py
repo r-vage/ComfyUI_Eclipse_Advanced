@@ -16,6 +16,23 @@ from .devices import resolve_device
 from .video_timing import check_media_interrupt
 
 
+def inference_dimensions(width, height, max_resolution):
+    """Fit the longest edge without upscaling. Stride padding stays internal."""
+    longest = max(width, height)
+    if not max_resolution or longest <= max_resolution:
+        return width, height
+    scale = max_resolution / longest
+    return max(1, round(width * scale)), max(1, round(height * scale))
+
+
+def _match_window_mask_dtype(_block, inputs):
+    # ComfyUI builds the shifted-window mask in float32 even for FP16 weights.
+    # Keep attention scores in the same dtype as the values they multiply.
+    features, mask = inputs
+    if mask is not None and mask.dtype != features.dtype:
+        return features, mask.to(dtype=features.dtype)
+
+
 class _Decoder(birefnet.Decoder):
     def get_patches_batch(self, x, p):
         # Published weights expect channels, grid rows, then grid columns.
@@ -35,6 +52,10 @@ class _BiRefNet(birefnet.BiRefNet):
             embed_dim=embed, depths=(2, 2, 6 if lite else 18, 2),
             num_heads=(heads, heads * 2, heads * 4, heads * 8), window_size=7 if lite else 12, **kwargs,
         )
+        for layer in self.bb.layers:
+            for block in layer.blocks:
+                if block.shift_size:
+                    block.register_forward_pre_hook(_match_window_mask_dtype)
         channels = [16 * embed, 8 * embed, 4 * embed, 2 * embed]
         self.squeeze_module = nn.Sequential(birefnet.BasicDecBlk(sum(channels), channels[0], **kwargs))
         self.decoder = _Decoder(channels, **kwargs)
@@ -65,7 +86,10 @@ def load_model(path, device_name, precision, width, height, frames_per_batch=1):
         if device.type != "cpu":
             elements = sum(parameter.numel() for parameter in model.parameters())
             pad_h, pad_w = _padding(model, height, width)
-            activations = frames_per_batch * (width + pad_w) * (height + pad_h) * 192
+            # Measured peaks excluding weights are ~584 elements/pixel for General
+            # and ~378 for Lite. Leave room for CUDA workspaces in both precisions.
+            elements_per_pixel = 448 if embed == 96 else 704
+            activations = frames_per_batch * (width + pad_w) * (height + pad_h) * elements_per_pixel
             mm.free_memory((elements + activations) * mm.dtype_size(dtype), device)
         model.to(device=device, dtype=dtype).eval()
         yield model
@@ -122,19 +146,23 @@ def _apply_mask(image, mask, background, blur_sizes, threshold):
     return torch.from_numpy(foreground * alpha + background * (1 - alpha)), mask
 
 
-def remove_background(frame, model, background, blur_sizes, threshold):
-    image = _frame_tensor(frame)
-    mask = predict_mask(model, image[..., :3])
-    return _apply_mask(image, mask, background, blur_sizes, threshold)
-
-
-def remove_background_batch(frames, model, background, blur_sizes, threshold):
-    if len(frames) == 1:
-        yield remove_background(frames[0], model, background, blur_sizes, threshold)
-        return
-    # A playlist may mix RGB/RGBA and byte/float frames within the same batch.
-    images = [_frame_tensor(frame) for frame in frames]
-    masks = predict_mask(model, torch.stack([image[..., :3] for image in images]))
+def remove_background_batch(frames, model, background, blur_sizes, threshold, *,
+                            inference_size, return_original_resolution):
+    # Resize on CPU before stacking. A playlist may mix RGB and RGBA frames.
+    images, inputs = [], []
+    for frame in frames:
+        check_media_interrupt()
+        image = _frame_tensor(frame)
+        scaled = image
+        if image.shape[:2] != inference_size[::-1]:
+            scaled = torch.from_numpy(cv2.resize(image.numpy(), inference_size, interpolation=cv2.INTER_AREA))
+        images.append(image if return_original_resolution else scaled)
+        inputs.append(scaled[..., :3])
+    pixels = inputs[0].unsqueeze(0) if len(inputs) == 1 else torch.stack(inputs)
+    masks = predict_mask(model, pixels)
     for image, mask in zip(images, masks, strict=True):
         check_media_interrupt()
+        # Restore only the soft mask. Keep original color detail and alpha for compositing.
+        if mask.shape != image.shape[:2]:
+            mask = torch.from_numpy(cv2.resize(mask.numpy(), (image.shape[1], image.shape[0]), interpolation=cv2.INTER_LINEAR))
         yield _apply_mask(image, mask, background, blur_sizes, threshold)

@@ -16,6 +16,8 @@ from ..core.video_stream import encode_processed_video, video_frame_source
 from ..core.video_timing import check_media_interrupt, media_progress
 
 _MAX_FRAMES_PER_BATCH = 64
+_MAX_RESOLUTION = 16384
+_DEFAULT_RESOLUTION = 2048
 
 
 class RvImage_BiRefNetBackgroundRemoval(io.ComfyNode):
@@ -25,7 +27,7 @@ class RvImage_BiRefNetBackgroundRemoval(io.ComfyNode):
         return io.Schema(
             node_id="BiRefNet Background Removal [Eclipse Advanced]", display_name="BiRefNet Background Removal",
             category=CATEGORY.MAIN.value + CATEGORY.VIDEO_GUIDANCE.value,
-            description="Remove the background from images or footage in adjustable batches at automatically aligned dimensions. Video retains its source dimensions, timing and audio.",
+            description="Remove backgrounds from images or video. Limit mask prediction to save memory and optionally keep the original output size. Video retains timing and audio.",
             inputs=[
                 io.MatchType.Input("media", template=media, display_name="images / video"),
                 io.Combo.Input("model", options=list(MODEL_REPOS), default="General",
@@ -47,6 +49,11 @@ class RvImage_BiRefNetBackgroundRemoval(io.ComfyNode):
                 io.Int.Input("frames_per_batch", display_name="Frames per batch", optional=True, default=1,
                              min=1, max=_MAX_FRAMES_PER_BATCH, step=1, display_mode=io.NumberDisplay.slider,
                              tooltip="Maximum number of frames processed together by BiRefNet. The default of 1 uses the least memory. Larger batches use more RAM and VRAM."),
+                io.Int.Input("max_resolution", display_name="Max resolution", optional=True, default=_DEFAULT_RESOLUTION,
+                             min=0, max=_MAX_RESOLUTION, step=1,
+                             tooltip="Limit the longest edge in pixels for mask prediction. Smaller images stay at their original size. Set to 0 for unrestricted inference, which can require much more VRAM."),
+                io.Boolean.Input("return_original_resolution", display_name="Return original resolution", optional=True, default=True,
+                                 tooltip="Restore the mask to the source dimensions before applying it to the original image or video. Turn off to return both foreground and mask at the limited size."),
             ],
             outputs=[
                 io.MatchType.Output(media, id="foreground", display_name="images / video"),
@@ -62,11 +69,20 @@ class RvImage_BiRefNetBackgroundRemoval(io.ComfyNode):
     @torch.inference_mode()
     def execute(cls, media, model="General", fill_background=True, background_color="#000000",
                 mask_threshold=0.0, blur_size=90, blur_size_two=6, device="default", precision="float32",
-                video_mask_batch=False, frames_per_batch=1):
-        from ..core.birefnet_model import load_model, remove_background_batch
+                video_mask_batch=False, frames_per_batch=1, max_resolution=_DEFAULT_RESOLUTION,
+                return_original_resolution=True):
+        from ..core.birefnet_model import (
+            inference_dimensions,
+            load_model,
+            remove_background_batch,
+        )
 
         if type(frames_per_batch) is not int or not 1 <= frames_per_batch <= _MAX_FRAMES_PER_BATCH:
             raise ValueError(f"Frames per batch must be an integer between 1 and {_MAX_FRAMES_PER_BATCH}.")
+        if type(max_resolution) is not int or not 0 <= max_resolution <= _MAX_RESOLUTION:
+            raise ValueError(f"Max resolution must be an integer between 0 and {_MAX_RESOLUTION}.")
+        if type(return_original_resolution) is not bool:
+            raise ValueError("Return original resolution must be a boolean.")
         background = np.array(hex_to_rgb_float(background_color), dtype=np.float32) if fill_background else None
         is_image = isinstance(media, torch.Tensor)
         if is_image:
@@ -78,15 +94,20 @@ class RvImage_BiRefNetBackgroundRemoval(io.ComfyNode):
             count, height, width = len(source.timing), source.height, source.width
         path = resolve_checkpoint(model)
         batch_size = min(frames_per_batch, count)
-        with load_model(path, device, precision, width, height, batch_size) as network:
-            masks = torch.empty((count, height, width), device="cpu") if is_image or video_mask_batch else None
+        inference_size = inference_dimensions(width, height, max_resolution)
+        out_w, out_h = (width, height) if return_original_resolution else inference_size
+        with load_model(path, device, precision, *inference_size, batch_size) as network:
+            masks = torch.empty((count, out_h, out_w), device="cpu") if is_image or video_mask_batch else None
 
             def processed(frames):
                 index = 0
                 try:
                     while chunk := tuple(islice(frames, batch_size)):
                         check_media_interrupt()
-                        for result, mask in remove_background_batch(chunk, network, background, (blur_size, blur_size_two), mask_threshold):
+                        for result, mask in remove_background_batch(
+                            chunk, network, background, (blur_size, blur_size_two), mask_threshold,
+                            inference_size=inference_size, return_original_resolution=return_original_resolution,
+                        ):
                             if masks is not None:
                                 masks[index].copy_(mask)
                             index += 1
@@ -98,7 +119,7 @@ class RvImage_BiRefNetBackgroundRemoval(io.ComfyNode):
                         close()
 
             if is_image:
-                images = torch.empty((count, height, width, 3 if fill_background else 4), device="cpu")
+                images = torch.empty((count, out_h, out_w, 3 if fill_background else 4), device="cpu")
                 progress = media_progress(count, stage="Removing background")
                 frames = (media[index] for index in range(count))
                 for i, result in enumerate(processed(frames)):

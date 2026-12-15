@@ -13,6 +13,23 @@ Keep local settings in the matching **(Pipe)** panel. Both timeline audio select
 | Audio | [Load and trim audio](Readme/Load_Audio.md), [record system audio](Readme/System_Audio_Recorder.md), [transcribe and render lyric captions](Readme/Lyric_Captions.md) |
 | Character | [Prepare references and assemble or split sheets](Readme/Character_Reference_Nodes.md), [plan and slice shots](Readme/Character_Shot_Planner.md) |
 
+## BiRefNet Background Removal
+
+Find this node under **Guidance**. **Max resolution** limits the longest edge
+used to predict the foreground mask. The default is **2048 pixels**. Images and
+video frames at or below the limit skip resizing. Larger inputs keep their
+aspect ratio. Set the limit to **0** for full-size inference, which can use
+substantially more GPU memory.
+
+| Return original resolution | Result for a 4096 × 6144 input with the default limit |
+| --- | --- |
+| On (default) | BiRefNet predicts a 1365 × 2048 mask. The node resizes only the mask and applies it to the original pixels. Both outputs are 4096 × 6144. |
+| Off | The foreground and mask are both 1365 × 2048. |
+
+Video keeps its timing and audio in both modes. Enable **video_mask_batch**
+only if you need all video masks in RAM. For lower VRAM use, keep **Frames per
+batch** at 1, lower **Max resolution** or choose **float16** on a CUDA device.
+
 ## Appearance
 
 Open **Settings → Eclipse Advanced → Appearance → Node design** to choose a palette
@@ -32,9 +49,10 @@ template colors** to change them. Disabled categories use **Node title**.
 | Character, Guidance | Image |
 | Runs & Loops | Router |
 
-Opening a workflow normally preserves manual colors. Enable **Recolor manually
-colored nodes** to temporarily apply the palette on load. Turning it off restores
-those colors unless you explicitly selected or reapplied a theme.
+Opening a workflow normally preserves manual colors.
+**Recolor manually colored nodes** applies the selected theme immediately and
+whenever you open a workflow. Turn it off to keep the applied colors and edit
+individual titles and backgrounds again. Save the workflow to keep your changes.
 
 Turn on **Use sliders** to add sliders to numeric fields with a minimum and
 maximum in Advanced panels. You can still type precise values. Seeds keep their

@@ -1,7 +1,7 @@
 [project]
 name = "ComfyUI_Eclipse_Advanced"
 description = "Video timelines, scene analysis, audio transcription and recording, lyric captions, and character reference tools for ComfyUI."
-version = "1.0.0"
+version = "1.0.1"
 license = {file = "LICENSE"}
 dependencies = [
     "torch",

@@ -1,4 +1,4 @@
-/** Keep BiRefNet's background picker and batch control independent on workflow reload. */
+/** Keep duplicate background pickers out of BiRefNet's optional controls on reload. */
 import { app } from './comfy/index.js';
 
 app.registerExtension({
@@ -17,15 +17,17 @@ app.registerExtension({
         };
 
         const configure = type.prototype.onConfigure;
-        const batchOptions = data.input.optional?.frames_per_batch?.[1];
         type.prototype.onConfigure = function (info) {
             const result = configure?.apply(this, arguments);
-            const batch = this.widgets?.find(widget => widget.name === 'frames_per_batch');
-            // In saves from before batching, a duplicate hex value can occupy the new widget's position.
-            if (batchOptions && typeof batch?.value === 'string' && batch.value.startsWith('#')) {
-                const saved = info.widgets_values_named?.frames_per_batch;
-                batch.value = Number.isInteger(saved) && saved >= batchOptions.min && saved <= batchOptions.max
-                    ? saved : batchOptions.default;
+            // Older saves can have extra hex values where the appended controls now sit.
+            for (const name of ['frames_per_batch', 'max_resolution', 'return_original_resolution']) {
+                const widget = this.widgets?.find(item => item.name === name);
+                const options = data.input.optional?.[name]?.[1];
+                if (!options || typeof widget?.value !== 'string' || !widget.value.startsWith('#')) continue;
+                const saved = info.widgets_values_named?.[name];
+                const valid = typeof options.default === 'boolean' ? typeof saved === 'boolean'
+                    : Number.isInteger(saved) && saved >= options.min && saved <= options.max;
+                widget.value = valid ? saved : options.default;
             }
             return result;
         };

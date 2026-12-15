@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-15
+
+### Version: 1.0.1
+
+- **Feat**
+  - BiRefNet Background Removal limits mask prediction to 2048 pixels on the longest edge by default. Smaller inputs skip resizing. Return original resolution keeps the source dimensions by default. Turn it off for a smaller foreground and mask.
+- **Fix**
+  - BiRefNet estimates GPU memory from the inference size, batch and model. FP16 inference keeps attention masks in the correct precision. Extra color pickers in older saves no longer overwrite the resolution controls.
+  - Turning off Recolor manually colored nodes keeps the applied theme colors. You can edit individual titles and backgrounds again, including inside subgraphs.
+- **Changed files**
+  - core/birefnet_model.py
+  - js/eclipse-birefnet.js
+  - js/node-design-theme.js
+  - py/RvImage_BiRefNetBackgroundRemoval.py
+  - pyproject.toml
+
 ## 2026-12-13
 
 ### Version: 1.0.0

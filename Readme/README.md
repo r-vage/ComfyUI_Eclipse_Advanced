@@ -7,6 +7,7 @@
 | [Load Audio](Load_Audio.md) | File or connected audio, auditioning, trim inputs and optional review |
 | [System Audio Recorder](System_Audio_Recorder.md) | Manual system-output capture, silence trim, WAV/MP3 and retained-source updates |
 | [Load / Preview / Split Video](Load_Video.md) | Editable clip slots beside the preview, per-clip trims, input overrides and timing-preserving extraction |
+| [BiRefNet Background Removal](../README.md#birefnet-background-removal) | Limit inference size and choose original or reduced dimensions for the foreground and mask |
 | [Scene and motion analysis](Scene_Analysis.md) | CPU scene detection, cut limits, bounded disk sampling, SmartLLM motion/T2V descriptions and separate H3 part prompts |
 | [Image Timeline Video](Image_Timeline_Video.md) | PIPE renderer and IO, manual image slots or Image Selector, per-image crop/blending and selected metadata, even/quiet-gap/manual timing for captions or saving |
 | [Upscale Video](Upscale_Video.md) | Integrated model selection, bounded frame batches, source timing and audio |
