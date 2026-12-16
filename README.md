@@ -11,7 +11,7 @@ Keep local settings in the matching **(Pipe)** panel. Both timeline audio select
 | --- | --- |
 | Video | [Load, preview and split footage](Readme/Load_Video.md), [plan a timeline](Readme/Video_Timeline.md), [analyze scenes](Readme/Scene_Analysis.md), [resume a render](Readme/Frame_Timeline.md), [upscale](Readme/Upscale_Video.md), [save with metadata](Readme/Save_Video_Data.md) |
 | Audio | [Load and trim audio](Readme/Load_Audio.md), [record system audio](Readme/System_Audio_Recorder.md), [transcribe and render lyric captions](Readme/Lyric_Captions.md) |
-| Character | [Prepare references and assemble or split sheets](Readme/Character_Reference_Nodes.md), [plan and slice shots](Readme/Character_Shot_Planner.md) |
+| Character | [Prepare references and assemble or split sheets](Readme/Character_Reference_Nodes.md), [plan and slice shots](Readme/Character_Shot_Planner.md), [restore unchanged areas with Image Snapback](Readme/Image_Snapback.md) |
 
 ## BiRefNet Background Removal
 

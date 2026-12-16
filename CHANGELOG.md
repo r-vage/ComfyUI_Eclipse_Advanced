@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-16
+
+### Version: 1.0.2
+
+- **Feat (New)**
+  - Image Snapback under Character restores unchanged areas from the original scene after an edit. Use an optional mask to keep subtle changes and adjust detection, edge blending and shade matching.
+- **Fix**
+  - Ending a touchpad pinch over a node panel no longer snaps the canvas to 1% zoom.
+- **Changed files**
+  - core/image_snapback.py
+  - js/eclipse-widget-utils.js
+  - py/RvImage_Snapback.py
+  - pyproject.toml
+
 ## 2026-12-15
 
 ### Version: 1.0.1

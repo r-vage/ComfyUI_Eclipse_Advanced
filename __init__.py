@@ -57,6 +57,7 @@ class EclipseExtension(ComfyExtension):
             RvImage_CharacterSheetSplit,
         )
         from .py.RvImage_CharacterReferenceSelect import RvImage_CharacterReferenceSelect
+        from .py.RvImage_Snapback import RvImage_Snapback
         from .py.RvText_CharacterShotPlanner import (
             RvPipe_CharacterShotPlannerInputs,
             RvPipe_CharacterShotPlannerOutputs,
@@ -167,6 +168,7 @@ class EclipseExtension(ComfyExtension):
             RvPipe_CharacterSheetOutputs,
             RvImage_CharacterSheetSplit,
             RvImage_CharacterReferenceSelect,
+            RvImage_Snapback,
             RvPipe_CharacterShotPlannerInputs,
             RvText_CharacterShotPlanner,
             RvPipe_CharacterShotPlannerOutputs,

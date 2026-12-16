@@ -26,6 +26,7 @@ Inputs and Outputs nodes under **Eclipse Advanced → Pipe**.
 | --- | --- |
 | [Character references and sheets](Character_Reference_Nodes.md) | Prepare/Select/Pack roles, sheet assembly, manual/automatic crops and reports |
 | [Character Shot Planner](Character_Shot_Planner.md) | Planner sections, connected overrides, persistent reservations, replay and aligned prompt/seed lists |
+| [Image Snapback](Image_Snapback.md) | Restore the original background after an edit and keep selected changes with a mask |
 
 
 ## Additional video tools
