@@ -1,7 +1,7 @@
 [project]
 name = "ComfyUI_Eclipse_Advanced"
 description = "Video timelines, scene analysis, audio transcription and recording, lyric captions, and character reference tools for ComfyUI."
-version = "1.0.2"
+version = "1.0.3"
 license = {file = "LICENSE"}
 dependencies = [
     "torch",
@@ -31,3 +31,4 @@ Repository = "https://github.com/r-vage/ComfyUI_Eclipse_Advanced"
 [tool.comfy]
 PublisherId = "rvage"
 DisplayName = "ComfyUI Eclipse Advanced"
+Icon = "https://raw.githubusercontent.com/r-vage/ComfyUI_Eclipse_Advanced/refs/heads/main/Readme/icon_eclipse.png"

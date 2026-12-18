@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-18
+
+### Version: 1.0.3
+
+- **Fix**
+  - Use the new eclipse icon for Eclipse Advanced in the ComfyUI Registry.
+- **Changed files**
+  - Readme/icon_eclipse.png
+  - Readme/icon_eclipse_large.webp
+  - pyproject.toml
+
 ## 2026-12-16
 
 ### Version: 1.0.2
