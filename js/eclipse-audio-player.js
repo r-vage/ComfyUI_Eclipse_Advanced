@@ -36,13 +36,16 @@ export function audioInputRoute(node) {
     const result = available => ({ available, key: JSON.stringify(path) });
     if (input?.link == null) return result(false);
     if (!graph) return result(null);
+    // ComfyUI may regenerate the root UUID on reload. Keep subgraph IDs distinct.
+    const root = graph.rootGraph || graph;
+    const graphKey = () => graph === root ? 'root' : graph.id;
     let link = getLink(graph, input.link);
     const visited = new Set();
     for (let depth = 0; depth < 64 && link; depth++) {
         const source = graph.getNodeById?.(link.origin_id);
         if (!source) return result(null); // May be an unresolved subgraph boundary.
         const slot = link.origin_slot;
-        const key = `${graph.id ?? 'root'}:${source.id}:${slot}:${source.mode}`;
+        const key = `${graphKey()}:${source.id}:${slot}:${source.mode}`;
         path.push(key);
         if (visited.has(key)) return result(null);
         visited.add(key);
@@ -62,7 +65,7 @@ export function audioInputRoute(node) {
             const setter = source.findSetter?.(graph);
             if (!setter || (setter.graph !== graph && !isSetterPathToRootActive(setter.graph))) return result(false);
             graph = setter.graph;
-            path.push(`setter:${graph.id ?? 'root'}:${setter.id}`);
+            path.push(`setter:${graphKey()}:${setter.id}`);
             link = getLink(graph, setter.inputs?.[slot]?.link);
         } else if (source.isVirtualNode && source.type === 'Reroute') {
             link = getLink(graph, source.inputs?.[0]?.link);
@@ -88,7 +91,7 @@ function formatPlaybackTime(currentTime, duration) {
 function buildViewURL(filename) {
     if (!filename) return '';
     // Files live under input/. Subfolder optional via "sub/file.mp3".
-    const parts = String(filename).split('/');
+    const parts = String(filename).split(/[\\/]/);
     const name = parts.pop();
     const subfolder = parts.join('/');
     const params = new URLSearchParams({ filename: name, type: 'input', subfolder });
@@ -105,12 +108,10 @@ function isVideoContainer(filename) {
 
 export async function uploadFile(file) {
     const fd = new FormData();
-    fd.append('image', file, file.name);
-    fd.append('type', 'input');
-    fd.append('overwrite', 'true');
-    const resp = await api.fetchApi('/upload/image', { method: 'POST', body: fd });
-    if (resp.status !== 200) throw new Error(`Upload failed: ${resp.status} ${resp.statusText}`);
+    fd.append('audio', file, file.name);
+    const resp = await api.fetchApi('/eclipse-advanced/audio/upload', { method: 'POST', body: fd });
     const data = await resp.json();
+    if (!resp.ok || !data.name) throw new Error(data.error || 'Audio upload failed.');
     return data.subfolder ? `${data.subfolder}/${data.name}` : data.name;
 }
 

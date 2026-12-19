@@ -22,7 +22,12 @@ from PIL import Image, ImageOps, UnidentifiedImageError  # type: ignore
 from server import PromptServer  # type: ignore
 
 from .logger import log
-from .media_upload import save_input_media, valid_upload_name
+from .media_upload import (
+    VIDEO_EXTENSIONS,
+    media_subfolder,
+    save_input_media,
+    valid_upload_name,
+)
 from .network_security import read_stream_limited
 from .request_security import (
     global_mutation_denial,
@@ -462,6 +467,39 @@ class ShotPlannerEndpoints:
             return web.json_response(result, headers={"Cache-Control": "no-store"})
 
 
+async def _upload_media(request, kind):
+    denial = global_mutation_denial(request)
+    if denial is not None:
+        return denial
+    try:
+        # aiohttp spools large files and enforces the configured server limit.
+        field = (await request.post()).get(kind)
+        if not isinstance(field, web.FileField) or not valid_upload_name(field.filename):
+            return web.json_response({"error": f"Invalid {kind} filename"}, status=400)
+        if kind == "video" and os.path.splitext(field.filename)[1].lower() not in VIDEO_EXTENSIONS:
+            return web.json_response({"error": "Unsupported video format"}, status=400)
+        if kind == "audio" and not media_subfolder(field.filename):
+            return web.json_response({"error": "Unsupported audio or video format"}, status=400)
+        root = folder_paths.get_input_directory()
+        path, reused = await asyncio.to_thread(save_input_media, root, field.filename, field.file)
+    except web.HTTPRequestEntityTooLarge:
+        return web.json_response({"error": "File exceeds the server upload limit"}, status=413)
+    except ValueError:
+        return web.json_response({"error": f"Invalid or empty {kind} upload"}, status=400)
+    except OSError as error:
+        log.error("MediaUpload", f"Could not save uploaded {kind}: {error}")
+        return web.json_response({"error": f"Could not save uploaded {kind}"}, status=500)
+
+    subfolder, _, name = path.rpartition("/")
+    manager = getattr(PromptServer.instance, "asset_manager", None)
+    if manager is not None:
+        await asyncio.to_thread(
+            manager.register_upload, abs_path=os.path.join(root, *path.split("/")), name=name,
+            upload_type="input", subfolder=subfolder, content_written=not reused,
+        )
+    return web.json_response({"type": "input", "subfolder": subfolder, "name": name, "reused": reused})
+
+
 class LoadVideoEndpoints:
     # File browsing/probes are read-only. Explicit previews own bounded temporary
     # artifacts and cancellation events, never a persistent server-side playlist.
@@ -469,7 +507,6 @@ class LoadVideoEndpoints:
         from .request_security import same_origin_browser_request
         from .video_helpers import preview_video_file
         from .video_loader import (
-            VIDEO_EXTENSIONS,
             file_version,
             load_playlist,
             probe_video,
@@ -504,36 +541,7 @@ class LoadVideoEndpoints:
 
         @routes.post("/eclipse-advanced/load_video/upload")
         async def video_upload(request):
-            denial = global_mutation_denial(request)
-            if denial is not None:
-                return denial
-            try:
-                # Like ComfyUI's uploader, use aiohttp's spooled file and the
-                # server's configured upload limit, even for long video clips.
-                field = (await request.post()).get("video")
-                if not isinstance(field, web.FileField) or not valid_upload_name(field.filename):
-                    return web.json_response({"error": "Invalid video filename"}, status=400)
-                if os.path.splitext(field.filename)[1].lower() not in VIDEO_EXTENSIONS:
-                    return web.json_response({"error": "Unsupported video format"}, status=400)
-                root = folder_paths.get_input_directory()
-                path, reused = await asyncio.to_thread(save_input_media, root, field.filename, field.file)
-            except web.HTTPRequestEntityTooLarge:
-                return web.json_response({"error": "Video exceeds the server upload limit"}, status=413)
-            except ValueError:
-                return web.json_response({"error": "Invalid or empty video upload"}, status=400)
-            except OSError as error:
-                log.error("LoadVideo", f"Could not save uploaded video: {error}")
-                return web.json_response({"error": "Could not save uploaded video"}, status=500)
-
-            subfolder, _, name = path.rpartition("/")
-            # Preserve registration on ComfyUI versions with the asset manager.
-            manager = getattr(PromptServer.instance, "asset_manager", None)
-            if manager is not None:
-                await asyncio.to_thread(
-                    manager.register_upload, abs_path=os.path.join(root, path), name=name,
-                    upload_type="input", subfolder=subfolder, content_written=not reused,
-                )
-            return web.json_response({"type": "input", "subfolder": subfolder, "name": name, "reused": reused})
+            return await _upload_media(request, "video")
 
         @routes.get("/eclipse-advanced/load_video/list")
         async def video_list(request):
@@ -568,10 +576,16 @@ class LoadVideoEndpoints:
         @routes.get("/eclipse-advanced/load_video/probe")
         async def video_probe(request):
             try:
-                path = resolve_video_file(reference(request))
+                ref = reference(request)
+                path = resolve_video_file(ref)
                 version = file_version(path)
                 async with workers:
                     result = await asyncio.to_thread(probe, path, version)
+                # ComfyUI's /view endpoint needs the actual location of a moved input.
+                if ref["type"] == "input" and not ref["subfolder"]:
+                    root = os.path.realpath(folder_paths.get_input_directory())
+                    if os.path.dirname(path) == os.path.join(root, "videos"):
+                        result = {**result, "input_subfolder": "videos"}
                 return web.json_response(result)
             except (ValueError, OSError) as error:
                 return web.json_response({"error": str(error)}, status=422)
@@ -985,6 +999,10 @@ class AudioSliceEndpoints:
         self._register_endpoints()
 
     def _register_endpoints(self):
+        @PromptServer.instance.routes.post("/eclipse-advanced/audio/upload")
+        async def audio_upload(request):
+            return await _upload_media(request, "audio")
+
         @PromptServer.instance.routes.get("/eclipse-advanced/audio/files")
         async def get_audio_files(request):
             from .audio_loading import audio_files
@@ -1000,7 +1018,9 @@ class AudioSliceEndpoints:
                     return web.Response(text="filename parameter required", status=400)
 
                 try:
-                    audio_path = folder_paths.get_annotated_filepath(filename)
+                    from .audio_loading import audio_file_path
+
+                    audio_path = audio_file_path(filename)
                 except Exception as e:  # noqa: BLE001 - per-slice isolation
                     return web.Response(text=f"Invalid file path: {e}", status=400)
 

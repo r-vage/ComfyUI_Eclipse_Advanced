@@ -4,22 +4,45 @@ import hashlib
 import math
 import os
 from numbers import Integral
+from pathlib import Path
 
 import folder_paths
 import torch
 
 from .audio import load_audio_file, save_audio_preview
+from .media_upload import media_subfolder
 
 MISSING_AUDIO = object()
 SOURCES = ("Auto", "Selected file", "Incoming audio")
 
 
 def audio_files():
-    try:
-        return sorted(folder_paths.filter_files_content_types(
-            os.listdir(folder_paths.get_input_directory()), ["audio", "video"]))
-    except OSError:
-        return []
+    """Return portable input-relative names, including video soundtracks."""
+    root = Path(folder_paths.get_input_directory()).resolve()
+    files = []
+    for folder, subdirs, names in os.walk(root, followlinks=False):
+        directory = Path(folder)
+        subdirs[:] = [name for name in subdirs if "\\" not in name and not (directory / name).is_symlink()]
+        recognized = set(folder_paths.filter_files_content_types(names, ["audio", "video"]))
+        for name in names:
+            if "\\" in name or (name not in recognized and not media_subfolder(name)):
+                continue
+            path = directory / name
+            if path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(root):
+                files.append(path.relative_to(root).as_posix())
+    return sorted(files)
+
+
+def audio_file_path(audio):
+    """Keep annotated paths and explicit folders. Try moved root files only."""
+    name = audio.replace("\\", "/")
+    path = folder_paths.get_annotated_filepath(name)
+    folder = media_subfolder(name)
+    if folder and "/" not in name and not os.path.lexists(path):
+        moved = folder_paths.get_annotated_filepath(f"{folder}/{name}")
+        if os.path.isfile(moved):
+            return moved
+    return path
 
 
 def validate_audio_source(audio, audio_in=MISSING_AUDIO, source="Auto"):
@@ -29,13 +52,13 @@ def validate_audio_source(audio, audio_in=MISSING_AUDIO, source="Auto"):
         return True if audio_in is not MISSING_AUDIO else "Incoming audio requires an audio_in connection."
     if source != "Selected file" and audio_in is not MISSING_AUDIO:
         return True
-    if not audio or not folder_paths.exists_annotated_filepath(audio):
+    if not audio or not os.path.isfile(audio_file_path(audio)):
         return f"Invalid audio file: {audio}"
     return True
 
 
 def audio_fingerprint(audio):
-    path = folder_paths.get_annotated_filepath(audio) if audio else ""
+    path = audio_file_path(audio) if audio else ""
     digest = hashlib.sha256()
     try:
         with open(path, "rb") as file:
@@ -92,7 +115,7 @@ def load_audio_excerpt(audio, start_time=0.0, duration=0.0, audio_in=None, stop_
         preview = save_audio_preview(waveform, sample_rate)
         ui = {"audio_source": ["incoming"], "audio_preview": [preview]}
     else:
-        audio_path = folder_paths.get_annotated_filepath(audio) if audio else ""
+        audio_path = audio_file_path(audio) if audio else ""
         if not os.path.isfile(audio_path):
             raise ValueError(f"Invalid fallback audio file: {audio}")
         waveform, sample_rate = load_audio_file(

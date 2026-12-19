@@ -11,8 +11,13 @@ and Nodes 2.0.
 - The collapsible **Source** bar selects **Auto**, **File** or **Input**.
   **Stop** is the square at the right; it defaults off and retains the same
   review-and-continue behavior described below. Playback stays in the audio player.
-- The searchable filename picker reads the current input-folder list whenever
-  it opens. **+** uploads audio or video; files can also be dropped on the panel.
+- The searchable picker lists audio and video in the input folder and its
+  subfolders each time it opens. Use **+** or drop a file on the panel.
+  New audio goes to `input/audio` and video goes to `input/videos`.
+  The loader creates the folder on demand and saves a relative path such as
+  `audio/song.wav`. If a file with the same name matches byte for byte,
+  the loader reuses it. Different content at the destination gets a numbered name.
+  If a saved root-level file is missing, the loader checks its media folder.
 - The collapsible **Trim** section contains start and duration in seconds.
   Zero duration means the remainder of the source. Both sections remember their
   collapsed state without changing execution settings.

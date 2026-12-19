@@ -2,6 +2,16 @@
 
 ## 2026-12-19
 
+### Version: 1.0.5
+
+- **Feat**
+  - Load Video and Load Audio save new clips in input/videos and audio files in input/audio. Load Audio lists subfolders and reuses identical files on upload or drop. Both loaders can find files moved from the input root into their media folder.
+- **Fix**
+  - Load Audio keeps the incoming preview when ComfyUI assigns a new graph ID on reload.
+- **Changed files**
+  - core/audio_loading.py, core/media_upload.py, core/server_endpoints.py, core/video_loader.py
+  - js/eclipse-audio-player.js, js/eclipse-video-playlist.js, pyproject.toml
+
 ### Version: 1.0.4
 
 - **Fix**

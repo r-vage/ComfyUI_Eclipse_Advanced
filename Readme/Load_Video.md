@@ -36,6 +36,14 @@ and duration. Inherited blending shows **Use global blend**; explicit choices
 show their mode, such as **Morph**. Labels update immediately when these settings
 change. Slot padding matches Load Image Timeline.
 
+Uploads and drops put new clips in `input/videos`. Load Video creates the folder
+on demand and records `videos` as the input subfolder on Linux and Windows.
+The picker also lists clips in other input subfolders. The loader reuses a
+same-name file when its bytes match and numbers new files on a naming conflict.
+If you moved a clip from the input root into `videos`, a saved playlist checks
+the original location first, then `videos`. Explicit subfolders and output
+selections keep their original paths.
+
 Dropping multiple local videos fills empty slots first, then adds more slots, up
 to 128. The file browser also allows reusing a video with different trims. A
 slot's upload follows that slot when reordered; selecting another file while the

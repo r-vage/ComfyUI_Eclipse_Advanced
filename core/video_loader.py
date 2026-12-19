@@ -24,6 +24,7 @@ from PIL import Image
 
 from .image_blending import validate_blend
 from .image_effects import styled_frames, validate_style
+from .media_upload import VIDEO_EXTENSIONS
 from .video_helpers import TemporaryVideo
 from .video_metadata import display_parameters, parse_video_parameters
 from .video_overlays import (
@@ -45,7 +46,6 @@ from .video_timing import (
 )
 from .video_transitions import transition_frames, transition_windows
 
-VIDEO_EXTENSIONS = {".mp4", ".webm", ".mkv", ".mov", ".avi", ".m4v", ".mpg", ".mpeg", ".ts"}
 MAX_CLIPS = 128
 MAX_REPORT = 262144
 _media_cache = OrderedDict()
@@ -118,6 +118,11 @@ def resolve_video_file(reference):
         raise ValueError("Invalid video subfolder")
     root = folder_paths.get_input_directory() if reference["type"] == "input" else folder_paths.get_output_directory()
     root = os.path.realpath(root)
+    # Older playlists may refer to a clip moved from the input root.
+    if (reference["type"] == "input" and not parts
+            and not os.path.lexists(os.path.join(root, filename))
+            and os.path.isfile(os.path.join(root, "videos", filename))):
+        parts = ["videos"]
     path = os.path.realpath(os.path.join(root, *parts, filename))
     if os.path.commonpath((root, path)) != root:
         raise ValueError("Video must be inside the selected folder")

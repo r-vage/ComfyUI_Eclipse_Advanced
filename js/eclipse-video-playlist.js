@@ -216,7 +216,7 @@ export function createVideoEditor(node, binding) {
             sourceLabel.textContent = joined ? (joinedStale ? 'Joined preview is stale — rebuild after edits' : 'Joined result') : 'Build a preview or queue the node';
         } else {
             const file = row?.file;
-            source(file);
+            source(info?.input_subfolder ? { ...file, subfolder: info.input_subfolder } : file);
             applySourceRange(row, info);
             positionControls.refresh();
             sourceLabel.textContent = file ? `${file.filename}${info?.width ? ` · ${info.width}×${info.height} · ${info.duration?.toFixed(2) || '?'} s · ${info.fps || '?'} fps` : ''}` : 'Choose a video in the selected slot';
