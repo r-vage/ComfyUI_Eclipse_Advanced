@@ -258,29 +258,39 @@ export function createVideoEditor(node, binding) {
     });
     function uploadFiles(files, target = null) {
         const selected = [...files].filter(acceptsVideo);
+        if (!selected.length) return;
         const generation = probeRevision, key = target ? fileRevisionKey(target.id, target.field) : null;
         const ticket = (fileRevisions.get(key) || 0) + 1;
         if (target) fileRevisions.set(key, ticket);
         uploadChain = uploadChain.then(async () => {
             const failures = [];
+            let uploaded = 0, reused = 0;
             for (const [index, file] of selected.entries()) {
                 if (disposed || generation !== probeRevision) return;
                 status.textContent = `Uploading ${index + 1}/${selected.length}: ${file.name}`;
                 const controller = new AbortController(); controllers.add(controller);
                 try {
-                    const data = new FormData(); data.append('image', file, file.name); data.append('type', 'input'); data.append('overwrite', 'false');
-                    const response = await api.fetchApi('/upload/image', { method: 'POST', body: data, signal: controller.signal });
+                    const data = new FormData(); data.append('video', file, file.name);
+                    const response = await api.fetchApi('/eclipse-advanced/load_video/upload', { method: 'POST', body: data, signal: controller.signal });
                     const saved = await response.json();
                     if (!response.ok) throw new Error(saved.error || 'Upload failed');
                     if (!disposed && generation === probeRevision) {
-                        const file = { type: saved.type || 'input', subfolder: saved.subfolder || '', filename: saved.name };
-                        if (!target) addFiles([file]);
-                        else if (fileRevisions.get(key) === ticket) assignFile(target.id, file, target.field);
+                        if (saved.reused) reused++; else uploaded++;
+                        if (target && fileRevisions.get(key) !== ticket) continue;
+                        const ref = { type: 'input', subfolder: saved.subfolder || '', filename: saved.name };
+                        const sourceKey = videoFileKey(ref);
+                        if (!probes.get(sourceKey)?.loading) probes.delete(sourceKey);
+                        if (selectedSource === sourceKey) selectedSource = null;
+                        if (!target) addFiles([ref]);
+                        else assignFile(target.id, ref, target.field);
                     }
                 } catch (error) { if (!disposed && generation === probeRevision && error.name !== 'AbortError') failures.push(`${file.name}: ${error.message}`); }
                 finally { controllers.delete(controller); }
             }
-            if (!disposed && generation === probeRevision) status.textContent = failures.length ? failures.join('\n') : 'Uploads finished. Start frame and load cap count original frames; 0 cap means all remaining.';
+            if (!disposed && generation === probeRevision) {
+                const counts = [uploaded && `Uploaded ${uploaded}`, reused && `Reused ${reused}`].filter(Boolean);
+                status.textContent = [...counts, ...failures].join(' · ');
+            }
         });
     }
     fileInput.onchange = () => { uploadFiles(fileInput.files, uploadTarget); fileInput.value = ''; uploadTarget = null; browser.close(); };

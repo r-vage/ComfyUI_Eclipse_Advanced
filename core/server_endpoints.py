@@ -8,7 +8,6 @@ import sys
 import threading
 from functools import lru_cache
 from io import BytesIO
-from pathlib import Path
 
 # Prevent shadowing of ComfyUI's top-level utils package by comfy/utils.py when nodes.py has been imported first.
 if "utils" not in sys.modules:
@@ -23,6 +22,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError  # type: ignore
 from server import PromptServer  # type: ignore
 
 from .logger import log
+from .media_upload import save_input_media, valid_upload_name
 from .network_security import read_stream_limited
 from .request_security import (
     global_mutation_denial,
@@ -43,28 +43,6 @@ _LOAD_IMAGE_EXTENSIONS = {
 _LOAD_IMAGE_THUMBNAIL_SIZE = (192, 192)
 _LOAD_IMAGE_THUMBNAIL_QUALITY = 80
 _AUDIO_SLICE_SEMAPHORE = asyncio.Semaphore(2)
-
-
-def _save_uploaded_image(input_dir: str, filename: str, data: bytes) -> str:
-    # Reserve a name in the same operation that opens it. An existence check
-    # followed by write_bytes can overwrite another upload (or follow a link).
-    stem, suffix = os.path.splitext(filename)
-    counter = 0
-    while True:
-        name = filename if counter == 0 else f"{stem} ({counter}){suffix}"
-        destination = Path(input_dir) / name
-        try:
-            handle = destination.open("xb")
-        except FileExistsError:
-            counter += 1
-            continue
-        try:
-            with handle:
-                handle.write(data)
-        except OSError:
-            destination.unlink(missing_ok=True)
-            raise
-        return name
 
 
 def _resolve_load_image_path(filename: str, subfolder: str, source_type: str) -> str:
@@ -372,25 +350,12 @@ class LoadImageEndpoints:
 
         @PromptServer.instance.routes.post("/eclipse-advanced/load_image/upload")
         async def upload_images_endpoint(request):
-            # POST /eclipse-advanced/load_image/upload (multipart/form-data)
-            #
-            # Accepts one or more image files and copies them to the input folder.
-            # If a file with the same name exists, appends " (N)" to avoid overwriting.
-            # Returns the list of saved filenames.
+            # Keep one selection per uploaded part, including repeated timeline slots.
             denial = global_mutation_denial(request)
             if denial is not None:
                 return denial
-            _img_exts = {
-                ".png",
-                ".jpg",
-                ".jpeg",
-                ".webp",
-                ".bmp",
-                ".gif",
-                ".tiff",
-                ".tif",
-            }
             saved = []
+            reused = 0
             errors = []
             try:
                 reader = await request.multipart()
@@ -403,18 +368,16 @@ class LoadImageEndpoints:
                         )
                         continue
 
-                    original_name = part.filename or ""
-                    # Sanitize filename
-                    safe_name = os.path.basename(original_name).strip()
-                    if not safe_name or ".." in safe_name or "\x00" in safe_name:
-                        errors.append(f"Invalid filename: {original_name}")
+                    safe_name = part.filename or ""
+                    if not valid_upload_name(safe_name):
+                        errors.append(f"Invalid filename: {safe_name}")
                         await read_stream_limited(
                             part, _MAX_IMAGE_BYTES, collect=False
                         )
                         continue
 
                     ext = os.path.splitext(safe_name)[1].lower()
-                    if ext not in _img_exts:
+                    if ext not in _LOAD_IMAGE_EXTENSIONS:
                         errors.append(f"Unsupported format: {safe_name}")
                         await read_stream_limited(
                             part, _MAX_IMAGE_BYTES, collect=False
@@ -428,17 +391,17 @@ class LoadImageEndpoints:
                         errors.append(f"Empty file: {safe_name}")
                         continue
 
-                    final_name = await asyncio.to_thread(
-                        _save_uploaded_image, input_dir, safe_name, data
+                    final_name, existing = await asyncio.to_thread(
+                        save_input_media, input_dir, safe_name, BytesIO(data)
                     )
 
                     saved.append(final_name)
-                    log.msg(
-                        "LoadImage", f"\u2713 Uploaded '{final_name}' to input folder"
-                    )
+                    reused += existing
+                    action = "Reused" if existing else "Uploaded"
+                    log.msg("LoadImage", f"{action} '{final_name}' in input folder")
 
                 return web.json_response(
-                    {"success": True, "files": saved, "errors": errors}
+                    {"success": True, "files": saved, "errors": errors, "reused": reused}
                 )
             except ValueError as e:
                 log.warning("LoadImage", f"Rejected oversized upload: {e}")
@@ -538,6 +501,39 @@ class LoadVideoEndpoints:
                 job["cancel"].set()
                 job.pop("video", None)
                 job["expiry"].cancel()
+
+        @routes.post("/eclipse-advanced/load_video/upload")
+        async def video_upload(request):
+            denial = global_mutation_denial(request)
+            if denial is not None:
+                return denial
+            try:
+                # Like ComfyUI's uploader, use aiohttp's spooled file and the
+                # server's configured upload limit, even for long video clips.
+                field = (await request.post()).get("video")
+                if not isinstance(field, web.FileField) or not valid_upload_name(field.filename):
+                    return web.json_response({"error": "Invalid video filename"}, status=400)
+                if os.path.splitext(field.filename)[1].lower() not in VIDEO_EXTENSIONS:
+                    return web.json_response({"error": "Unsupported video format"}, status=400)
+                root = folder_paths.get_input_directory()
+                path, reused = await asyncio.to_thread(save_input_media, root, field.filename, field.file)
+            except web.HTTPRequestEntityTooLarge:
+                return web.json_response({"error": "Video exceeds the server upload limit"}, status=413)
+            except ValueError:
+                return web.json_response({"error": "Invalid or empty video upload"}, status=400)
+            except OSError as error:
+                log.error("LoadVideo", f"Could not save uploaded video: {error}")
+                return web.json_response({"error": "Could not save uploaded video"}, status=500)
+
+            subfolder, _, name = path.rpartition("/")
+            # Preserve registration on ComfyUI versions with the asset manager.
+            manager = getattr(PromptServer.instance, "asset_manager", None)
+            if manager is not None:
+                await asyncio.to_thread(
+                    manager.register_upload, abs_path=os.path.join(root, path), name=name,
+                    upload_type="input", subfolder=subfolder, content_written=not reused,
+                )
+            return web.json_response({"type": "input", "subfolder": subfolder, "name": name, "reused": reused})
 
         @routes.get("/eclipse-advanced/load_video/list")
         async def video_list(request):

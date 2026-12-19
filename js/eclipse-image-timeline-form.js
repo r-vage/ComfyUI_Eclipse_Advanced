@@ -2,7 +2,7 @@
 import { api } from './comfy/index.js';
 import { button, element } from './eclipse-panel-controls.js';
 import { runActions } from './eclipse-panel-run.js';
-import { createEclipseImageBrowser, invalidateImageBrowserThumbnailSource } from './eclipse-image-browser.js';
+import { createEclipseImageBrowser, invalidateImageBrowserThumbnail, invalidateImageBrowserThumbnailSource } from './eclipse-image-browser.js';
 import { imageFiles, imageURL, imageParams } from './eclipse-image-loader-api.js';
 import { captureScrollableWheelInVue, onVueModeChange } from './eclipse-widget-utils.js';
 import { GROUPS, LABELS } from './eclipse-image-timeline-state.js';
@@ -123,7 +123,19 @@ export class ImageTimelineForm {
             const response = await api.fetchApi('/eclipse-advanced/load_image/upload', { method: 'POST', body, signal: this.events.signal });
             const result = await response.json(); if (!response.ok) throw Error(result.error ?? 'Upload failed.');
             if (this.dead || epoch !== this.epoch) return result;
-            const loaded = result.files ?? [];
+            const loaded = result.files ?? [], reused = result.reused ?? 0, uploaded = loaded.length - reused;
+            const counts = [uploaded && `Uploaded ${uploaded}`, reused && `Reused ${reused}`].filter(Boolean);
+            const message = [...counts, ...(result.errors ?? [])].join(' · ');
+            if (!loaded.length) {
+                this.status.textContent = message;
+                return { ...result, message };
+            }
+            // A reselected path can have new content on disk. Keep other previews cached.
+            for (const filename of new Set(loaded)) {
+                invalidateImageBrowserThumbnail(filename, 'input');
+                this.sizes.delete(`input/${filename}`);
+            }
+            this.previewKey = ''; this.metadataKey = null; this.sizeKey = null;
             this.edit(state => {
                 for (const [index, filename] of loaded.entries()) {
                     const row = index === 0 && id ? state.config.images.find(row => row.id === id) : null;
@@ -131,8 +143,9 @@ export class ImageTimelineForm {
                     else state.add({ source: 'input', filename });
                 }
             });
-            this.source = 'input'; this.browser.setSource(this.source); await this.loadList('input', true);
-            return { ...result, message: result.errors?.join('; ') || `Uploaded ${loaded.length} images. Slots are limited to 128.` };
+            this.status.textContent = message;
+            if (uploaded || !loaded.every(filename => this.lists.input?.includes(filename))) await this.loadList('input', true);
+            return { ...result, message };
         } catch (error) {
             if (!this.dead) this.status.textContent = error.message;
             return { errors: [error.message], message: error.message };

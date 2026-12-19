@@ -82,6 +82,14 @@ export function requestImageBrowserThumbnail(filename, source, options) {
     return entry.promise;
 }
 
+export function invalidateImageBrowserThumbnail(filename, source) {
+    const key = canonicalThumbnailKey(source, filename);
+    const entry = _thumbnailCache.get(key);
+    if (!entry) return;
+    _thumbnailCache.delete(key);
+    revokeThumbnailEntry(entry);
+}
+
 export function invalidateImageBrowserThumbnailSource(source) {
     const normalizedSource = source === 'output' ? 'output' : 'input';
     for (const [key, entry] of _thumbnailCache) {

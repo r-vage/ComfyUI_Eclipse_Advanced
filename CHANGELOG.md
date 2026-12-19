@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-19
+
+### Version: 1.0.4
+
+- **Fix**
+  - Load Image Timeline and Load Video reuse byte-identical input files on upload or drop, including matches in subfolders and numbered copies. Different content gets a separate filename. Repeated drops still add separate slots.
+- **Changed files**
+  - core/media_upload.py
+  - core/server_endpoints.py
+  - js/eclipse-image-browser.js
+  - js/eclipse-image-timeline-form.js
+  - js/eclipse-video-playlist.js
+  - pyproject.toml
+
 ## 2026-12-18
 
 ### Version: 1.0.3
